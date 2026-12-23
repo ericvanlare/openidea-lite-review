@@ -1,6 +1,16 @@
 # This manual experiment uses generated data only. It cannot approve a release.
 name: Verify an encrypted test artifact
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      certificate:
+        description: Disposable public test certificate (base64 DER)
+        required: true
+        type: string
+      challenge:
+        description: Public test challenge (64 lowercase hex characters)
+        required: true
+        type: string
 permissions: {}
 jobs:
   probe:
@@ -28,13 +38,12 @@ jobs:
         run: |
           python3 -IB test_public_envelope.py
           python3 -IB - <<'PY'
-          import sys, tempfile
+          import json, os, sys
           from pathlib import Path
           sys.path.insert(0, str(Path.cwd()))
-          from test_public_envelope import packet, recipient, wrap
-          with tempfile.TemporaryDirectory() as tmp:
-              cert, _ = recipient(Path(tmp))
-              data = wrap(cert, packet("fixture-no-authority"))
+          from test_public_envelope import delivery
+          inputs = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["inputs"]
+          data = delivery(inputs, os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_SHA"])
           with Path("fixture.der").open("xb") as f:
               f.write(data)
           PY

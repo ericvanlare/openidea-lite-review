@@ -1,6 +1,9 @@
 """Create and check synthetic encrypted files with disposable recipient keys."""
+import base64
+import hashlib
 import json
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
@@ -23,8 +26,8 @@ def recipient(folder):
     return cert, key
 
 
-def packet(result):
-    raw = json.dumps(dict(purpose=MARKER, result=result, nonce=secrets.token_hex(32)),
+def packet(result, **context):
+    raw = json.dumps(dict(purpose=MARKER, result=result, nonce=secrets.token_hex(32), **context),
                      sort_keys=True, separators=(",", ":")).encode() + b"\n"
     if len(raw) > SIZE:
         raise ValueError("too large")
@@ -40,6 +43,19 @@ def wrap(cert, data):
 def unwrap(cert, key, data):
     # Never consume intermediate plaintext, only return the successful process output.
     return call("cms", "-decrypt", "-binary", "-inform", "DER", "-recip", cert, "-inkey", key, data=data)
+
+
+def delivery(inputs, run_id, revision):
+    challenge = inputs["challenge"]
+    if not re.fullmatch("[a-f0-9]{64}", challenge) or len(inputs["certificate"]) > 4096:
+        raise ValueError("invalid test inputs")
+    der = base64.b64decode(inputs["certificate"], validate=True)
+    data = packet("fixture-no-authority", challenge=challenge, run_id=run_id,
+                  revision=revision, recipient_sha256=hashlib.sha256(der).hexdigest())
+    with tempfile.TemporaryDirectory() as tmp:
+        cert = Path(tmp) / "recipient.pem"
+        cert.write_bytes(call("x509", "-inform", "DER", "-outform", "PEM", data=der))
+        return wrap(cert, data)
 
 
 class Carrier(unittest.TestCase):
@@ -72,6 +88,21 @@ class Carrier(unittest.TestCase):
             unwrap(cert, key, msg[:-1])
         with self.assertRaises(ValueError):
             packet("x" * SIZE)
+
+    def test_delivery_binds_recipient_and_run(self):
+        cert, key = self.recipient
+        der = call("x509", "-in", cert, "-outform", "DER")
+        inputs = dict(certificate=base64.b64encode(der).decode(), challenge="a" * 64)
+        raw = unwrap(cert, key, delivery(inputs, "42", "b" * 40))
+        self.assertEqual(len(raw), SIZE)
+        payload = json.loads(raw)
+        self.assertRegex(payload.pop("nonce"), r"^[0-9a-f]{64}$")
+        self.assertEqual(payload, dict(purpose=MARKER, result="fixture-no-authority",
+                                      challenge="a" * 64, run_id="42", revision="b" * 40,
+                                      recipient_sha256=hashlib.sha256(der).hexdigest()))
+        for invalid in (dict(challenge=""), dict(certificate="!"), dict(certificate="A" * 4097)):
+            with self.assertRaises(ValueError):
+                delivery({**inputs, **invalid}, "42", "b" * 40)
 
 
 if __name__ == "__main__":
