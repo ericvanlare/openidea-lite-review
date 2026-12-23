@@ -1,0 +1,52 @@
+# This manual experiment uses generated data only. It cannot approve a release.
+name: Verify an encrypted test artifact
+on: workflow_dispatch
+permissions: {}
+jobs:
+  probe:
+    if: >-
+      github.event.repository.private == false &&
+      github.repository == 'ericvanlare/openidea-lite-review' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - name: Require a GitHub-hosted runner
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
+        run: test "$RUNNER_KIND" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Test the carrier using only generated fixtures
+        run: |
+          python3 -IB test_public_envelope.py
+          python3 -IB - <<'PY'
+          import sys, tempfile
+          from pathlib import Path
+          sys.path.insert(0, str(Path.cwd()))
+          from test_public_envelope import packet, recipient, wrap
+          with tempfile.TemporaryDirectory() as tmp:
+              cert, _ = recipient(Path(tmp))
+              data = wrap(cert, packet("fixture-no-authority"))
+          with Path("fixture.der").open("xb") as f:
+              f.write(data)
+          PY
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: fixture.der
+          create-storage-record: false
+          show-summary: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: fixture
+          path: fixture.der
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
