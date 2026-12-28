@@ -52,8 +52,8 @@ def match(records, pin, run, digest):
 def verify(pin):
     review.require(re.fullmatch("[a-f0-9]{40}", pin), "missing installed pin")
     run = latest(pin, datetime.now(timezone.utc))
-    review.check_source()
-    reason, evidence = review.inspect(datetime.now(timezone.utc))
+    source = review.check_source()
+    reason, evidence = review.inspect(datetime.now(timezone.utc), source)
     review.require(evidence, reason)
     data = review.encoded(evidence)
     with tempfile.TemporaryDirectory() as tmp:
@@ -66,8 +66,7 @@ def verify(pin):
             "--predicate-type", "https://slsa.dev/provenance/v1", "--format", "json"
         ], timeout=60)
     match(json.loads(output), pin, run, hashlib.sha256(data).hexdigest())
-    review.check_source()
-    review.require(review.inspect(datetime.now(timezone.utc))[1] == evidence
+    review.require(review.check_source() == source and review.inspect(datetime.now(timezone.utc), source)[1] == evidence
                    and latest(pin, datetime.now(timezone.utc)) == run, "source or review changed")
     return evidence
 

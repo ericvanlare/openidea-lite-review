@@ -25,6 +25,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Check the reviewed source and scheduled build
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 -IB test_review.py
           python3 -IB review.py
