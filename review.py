@@ -22,8 +22,8 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def get(path):
-    req = Request(f"https://api.github.com/repos/{REPO}/{path}", headers={"User-Agent": "lite-review"})
+def get(path, repo=REPO):
+    req = Request(f"https://api.github.com/repos/{repo}/{path}", headers={"User-Agent": "lite-review"})
     with urlopen(req, timeout=20) as response:
         require(response.url == req.full_url, "unexpected redirect")
         return json.loads(response.read(2_000_000))
@@ -105,13 +105,18 @@ def inspect(now):
             run=rid, attempt=attempt, number=run["run_number"], artifact=item["id"], digest=item["digest"])
 
 
+def encoded(evidence):
+    return (json.dumps(evidence, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
 def review():
     check_source()
     message, evidence = inspect(datetime.now(timezone.utc))
     if evidence:
         check_source()
         require(inspect(datetime.now(timezone.utc))[1] == evidence, "evidence moved")
-        Path("evidence.json").write_text(json.dumps(evidence, sort_keys=True, separators=(",", ":")) + "\n")
+        with Path("evidence.json").open("xb") as output:
+            output.write(encoded(evidence))
     print("Reviewed source and checks match.", message)
 
 

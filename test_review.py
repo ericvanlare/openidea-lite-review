@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import review as r
+import verify
 
 NOW = datetime(2027, 1, 2, 10, tzinfo=timezone.utc)
 
@@ -51,9 +52,40 @@ class Review(unittest.TestCase):
 
     def test_changed_evidence(self):
         with patch.object(r, "check_source"), patch.object(r, "inspect", side_effect=[
-                ("ok", dict(digest="first")), ("ok", dict(digest="second"))]), patch.object(Path, "write_text") as write:
+                ("ok", dict(digest="first")), ("ok", dict(digest="second"))]), patch.object(Path, "open") as write:
             self.assertRaises(ValueError, r.review)
             write.assert_not_called()
+
+
+class Proof(unittest.TestCase):
+    def test_exact_issuer_and_invocation(self):
+        pin = "a"*40
+        url = f"https://github.com/{verify.REVIEWER}/actions/runs/99/attempts/1"
+        cert = dict(sourceRepositoryIdentifier="1509115292", sourceRepositoryOwnerIdentifier="1350618",
+                    sourceRepositoryDigest=pin, sourceRepositoryRef="refs/heads/main",
+                    runnerEnvironment="github-hosted", buildTrigger="schedule", runInvocationURI=url)
+        subject = dict(name="evidence.json", digest={"sha256": "abc"})
+        stmt = dict(predicate=dict(runDetails=dict(metadata=dict(invocationId=url))), subject=[subject])
+        proof = dict(verificationResult=dict(signature=dict(certificate=cert), statement=stmt))
+        verify.match([proof], pin, 99, "abc")
+        self.assertRaises(ValueError, verify.match, [proof, proof], pin, 99, "abc")
+        self.assertRaises(ValueError, verify.match, [proof], pin, 100, "abc")
+        self.assertRaises(ValueError, verify.match, [proof], pin, 99, "def")
+        for key in cert:
+            with self.subTest(key=key), patch.dict(cert, {key: "other"}):
+                self.assertRaises(ValueError, verify.match, [proof], pin, 99, "abc")
+
+    def test_latest_only(self):
+        pin = "a"*40
+        job = dict(id=99, head_sha=pin, path=verify.WORKFLOW, workflow_id=verify.FLOW, head_branch="main",
+                   repository=dict(id=1509115292), head_repository=dict(id=1509115292), event="schedule",
+                   run_attempt=1, status="completed", conclusion="success", created_at="2027-01-02T09:00:00Z")
+        with patch.object(r, "get", return_value=dict(sha=pin, workflow_runs=[job])):
+            self.assertEqual(verify.latest(pin, NOW), 99)
+            self.assertRaises(ValueError, verify.latest, pin, NOW.replace(hour=11))
+            for mutation in (dict(run_attempt=2), dict(event="workflow_dispatch"), dict(conclusion="failure")):
+                with patch.dict(job, mutation):
+                    self.assertRaises(ValueError, verify.latest, pin, NOW)
 
 
 if __name__ == "__main__":
