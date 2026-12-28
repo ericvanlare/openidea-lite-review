@@ -10,10 +10,10 @@ REPO = "ericvanlare/openidea-lite"
 RID = 1498246632
 FLOW = 456162247
 # The commit pins the entire reviewed history, including both workflows and the entitlements.
-# Changes since Nightly 20 are #57 (documentation), #58 (session scope) and #59 (upload recovery).
-TIP = "50c62345e73ec2b71d25f1266424c396012b2008"
-TREE = "95a926de3a7609cc856cd06a65d3781056b63336"
-CHECKS = {57: 158500453098, 58: 159029192709, 59: 161601926483}
+# Changes since Nightly 20 are #57 (documentation), #58 (session scope), #59 (upload recovery) and #60 (Intel hosts).
+TIP = "c5d7fa61cccfef474efcbb3912d4ea0f69730d5e"
+TREE = "4004c6ff6dc729b8d83abe39ef8e3eeff1a0bc08"
+CHECKS = {57: 158500453098, 58: 159029192709, 59: 161601926483, 60: 161621861594}
 PT = ZoneInfo("America/Los_Angeles")
 
 
@@ -78,6 +78,7 @@ def inspect(now):
     require(jobs["total_count"] == len(jobs["jobs"]) == 3 and set(by_name) == {"plan", "verify", "build"}
             and all(green(j) and j["run_id"] == rid and j["run_attempt"] == attempt and
                     j["head_branch"] == "lite" and j["head_sha"] == TIP for j in by_name.values()), "incomplete attempt")
+    require(by_name["build"]["labels"] == ["macos-15-intel"], "unexpected build host")
 
     def step(job, name):
         result, = [v["conclusion"] for v in by_name[job]["steps"] if v["name"] == name]

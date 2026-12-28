@@ -20,6 +20,7 @@ class Review(unittest.TestCase):
                         head_commit=dict(id=r.TIP, tree_id=r.TREE), run_number=21)
         self.jobs = [dict(shared, name=k, run_id=42, steps=[]) for k in ("plan", "verify", "build")]
         self.jobs[1]["steps"] = [dict(name="Gate the candidate on Lite behavior", conclusion="success")]
+        self.jobs[2]["labels"] = ["macos-15-intel"]
         self.steps = self.jobs[2]["steps"] = [dict(name=name, conclusion="success") for name in (
             "Compile without release credentials", "Check release privacy before artifact upload",
             "Encrypt candidate for the local signer", "Retain encrypted candidate")]
@@ -38,6 +39,7 @@ class Review(unittest.TestCase):
         for target, field, value in (
             (self.run, "event", "workflow_dispatch"), (self.run, "head_sha", "b"*40),
             (self.jobs[1], "run_attempt", 1), (self.steps[1], "conclusion", "skipped"),
+            (self.jobs[2], "labels", ["macos-latest"]),
             (self.item, "expired", True), (self.item, "name", "lite-candidate-1"),
             (self.item["workflow_run"], "id", 43), (self.page, "total_count", 2)):
             with self.subTest(field=field), patch.dict(target, {field: value}):
