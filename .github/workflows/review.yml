@@ -1,0 +1,33 @@
+name: Check the scheduled Lite build
+on: workflow_dispatch
+permissions: {}
+jobs:
+  review:
+    if: >-
+      github.repository_id == '1509115292' && github.repository_owner_id == '1350618' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Require a hosted runner
+        env:
+          KIND: ${{ runner.environment }}
+        run: test "$KIND" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check the reviewed source and scheduled build
+        run: |
+          python3 -IB test_review.py
+          python3 -IB review.py
+      - name: Attest public build evidence only
+        if: ${{ hashFiles('evidence.json') != '' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: evidence.json
+          create-storage-record: false
+          show-summary: false
